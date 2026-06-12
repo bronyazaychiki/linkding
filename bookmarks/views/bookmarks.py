@@ -24,9 +24,11 @@ from bookmarks.services.bookmarks import (
     archive_bookmarks,
     create_html_snapshots,
     delete_bookmarks,
+    delete_bookmarks_permanently,
     mark_bookmarks_as_read,
     mark_bookmarks_as_unread,
     refresh_bookmarks_metadata,
+    restore_bookmarks,
     share_bookmarks,
     tag_bookmarks,
     unarchive_bookmark,
@@ -254,7 +256,7 @@ def edit(request: HttpRequest, bookmark_id: int):
 
 def remove(request: HttpRequest, bookmark_id: int | str):
     bookmark = access.bookmark_write(request, bookmark_id)
-    bookmark.delete()
+    delete_bookmarks([bookmark.id], request.user)
 
 
 def archive(request: HttpRequest, bookmark_id: int | str):
@@ -425,3 +427,89 @@ def handle_action(request: HttpRequest, query: QuerySet[Bookmark] = None):
 @login_required
 def close(request: HttpRequest):
     return render(request, "bookmarks/close.html")
+
+
+@login_required
+def trash(request: HttpRequest):
+    if request.method == "POST":
+        return search_action(request)
+
+    search = BookmarkSearch.from_request(
+        request, request.GET, request.user_profile.search_preferences
+    )
+    bookmark_list = contexts.TrashBookmarkListContext(request, search)
+
+    return render(
+        request,
+        "bookmarks/bookmark_page.html",
+        {
+            "page_title": "Trash - Linkding",
+            "bookmark_list": bookmark_list,
+        },
+    )
+
+
+def trash_update(request: HttpRequest):
+    search = BookmarkSearch.from_request(
+        request, request.GET, request.user_profile.search_preferences
+    )
+    bookmark_list = contexts.TrashBookmarkListContext(request, search)
+    return turbo.stream(
+        turbo.update(
+            request,
+            "bookmark-list-container",
+            "bookmarks/bookmark_list.html",
+            {"bookmark_list": bookmark_list},
+        ),
+    )
+
+
+@login_required
+def trash_action(request: HttpRequest):
+    search = BookmarkSearch.from_request(
+        request, request.GET, request.user_profile.search_preferences
+    )
+    query = queries.query_trash_bookmarks(request.user, request.user_profile, search)
+
+    response = handle_trash_action(request, query)
+    if response:
+        return response
+
+    if turbo.accept(request):
+        return trash_update(request)
+
+    return utils.redirect_with_query(request, reverse("linkding:bookmarks.trash"))
+
+
+def handle_trash_action(request: HttpRequest, query: QuerySet[Bookmark] = None):
+    # Single bookmark actions
+    if "restore" in request.POST:
+        return restore(request, request.POST["restore"])
+    if "delete_permanently" in request.POST:
+        return delete_permanently(request, request.POST["delete_permanently"])
+
+    # Bulk actions
+    if "bulk_execute" in request.POST:
+        if query is None:
+            raise ValueError("Query must be provided for bulk actions")
+
+        if request.POST.get("bulk_select_across") == "on":
+            bookmark_ids = query.only("id").values_list("id", flat=True)
+        else:
+            bookmark_ids = request.POST.getlist("bookmark_id")
+
+        bulk_action = request.POST["bulk_action"]
+        if bulk_action == "bulk_restore":
+            return restore_bookmarks(bookmark_ids, request.user)
+        if bulk_action == "bulk_delete_permanently":
+            return delete_bookmarks_permanently(bookmark_ids, request.user)
+
+
+def restore(request: HttpRequest, bookmark_id: int | str):
+    bookmark = access.bookmark_write(request, bookmark_id)
+    restore_bookmarks([bookmark.id], request.user)
+
+
+def delete_permanently(request: HttpRequest, bookmark_id: int | str):
+    bookmark = access.bookmark_write(request, bookmark_id)
+    delete_bookmarks_permanently([bookmark.id], request.user)

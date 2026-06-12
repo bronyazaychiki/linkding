@@ -291,6 +291,36 @@ class BookmarkBundleViewSet(
         bundles.delete_bundle(instance)
 
 
+class BookmarkTrashViewSet(
+    viewsets.GenericViewSet,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.DestroyModelMixin,
+):
+    request: HttpRequest
+    serializer_class = BookmarkSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        search = BookmarkSearch.from_request(self.request, self.request.GET)
+        return queries.query_trash_bookmarks(user, user.profile, search)
+
+    def get_serializer_context(self):
+        return {
+            "request": self.request,
+            "user": self.request.user,
+        }
+
+    @action(methods=["post"], detail=True)
+    def restore(self, request: HttpRequest, pk):
+        bookmark = self.get_object()
+        bookmarks.restore_bookmarks([bookmark.id], request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def perform_destroy(self, instance):
+        bookmarks.delete_bookmarks_permanently([instance.id], self.request.user)
+
+
 # DRF routers do not support nested view sets such as /bookmarks/<id>/assets/<id>/
 # Instead create separate routers for each view set and manually register them in urls.py
 # The default router is only used to allow reversing a URL for the API root
@@ -298,6 +328,9 @@ default_router = DefaultRouter()
 
 bookmark_router = SimpleRouter()
 bookmark_router.register("", BookmarkViewSet, basename="bookmark")
+
+trash_router = SimpleRouter()
+trash_router.register("", BookmarkTrashViewSet, basename="bookmark_trash")
 
 tag_router = SimpleRouter()
 tag_router.register("", TagViewSet, basename="tag")

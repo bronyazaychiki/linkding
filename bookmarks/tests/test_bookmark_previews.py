@@ -61,7 +61,17 @@ class BookmarkPreviewsTestCase(TestCase, BookmarkFactoryMixin):
         self.assertPreviewImageExists(bookmark2)
         self.assertPreviewImageExists(bookmark3)
 
+        # Soft-delete should not delete preview images
         bookmarks.delete_bookmarks(
+            [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
+        )
+
+        self.assertPreviewImageExists(bookmark1)
+        self.assertPreviewImageExists(bookmark2)
+        self.assertPreviewImageExists(bookmark3)
+
+        # Permanent delete should delete preview images
+        bookmarks.delete_bookmarks_permanently(
             [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
         )
 

@@ -166,7 +166,9 @@ class BookmarkSerializer(serializers.ModelSerializer):
         # the URL is a duplicate, so raise a validation error in that case.
         if self.instance and "url" in attrs:
             is_duplicate = (
-                Bookmark.objects.filter(owner=self.instance.owner, url=attrs["url"])
+                Bookmark.objects.filter(
+                    owner=self.instance.owner, url=attrs["url"], deleted=False
+                )
                 .exclude(pk=self.instance.pk)
                 .exists()
             )

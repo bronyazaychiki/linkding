@@ -127,6 +127,19 @@ class SharedBookmarksContext(RequestContext):
         )
 
 
+class TrashBookmarksContext(RequestContext):
+    index_view = "linkding:bookmarks.trash"
+    action_view = "linkding:bookmarks.trash.action"
+
+    def get_bookmark_query_set(self, search: BookmarkSearch):
+        return queries.query_trash_bookmarks(
+            self.request.user, self.request.user_profile, search
+        )
+
+    def get_tag_query_set(self, search: BookmarkSearch):
+        return Tag.objects.none()
+
+
 class BookmarkItem:
     def __init__(
         self,
@@ -286,6 +299,14 @@ class SharedBookmarkListContext(BookmarkListContext):
     bulk_edit_enabled = False
     bulk_edit_disabled_actions = ""
     request_context = SharedBookmarksContext
+
+
+class TrashBookmarkListContext(BookmarkListContext):
+    list_title = "Trash"
+    search_mode = "trash"
+    bulk_edit_enabled = True
+    bulk_edit_disabled_actions = ""
+    request_context = TrashBookmarksContext
 
 
 class AddTagItem:

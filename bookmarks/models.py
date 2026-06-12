@@ -66,9 +66,11 @@ class Bookmark(models.Model):
     unread = models.BooleanField(default=False)
     is_archived = models.BooleanField(default=False)
     shared = models.BooleanField(default=False)
+    deleted = models.BooleanField(default=False)
     date_added = models.DateTimeField()
     date_modified = models.DateTimeField()
     date_accessed = models.DateTimeField(blank=True, null=True)
+    date_deleted = models.DateTimeField(null=True, blank=True)
     owner = models.ForeignKey(User, on_delete=models.CASCADE)
     tags = models.ManyToManyField(Tag)
     latest_snapshot = models.ForeignKey(
@@ -105,9 +107,11 @@ class Bookmark(models.Model):
     @staticmethod
     def query_existing(owner: User, url: str) -> models.QuerySet:
         # Find existing bookmark by normalized URL, or fall back to exact URL if
-        # normalized URL was not generated for whatever reason
+        # normalized URL was not generated for whatever reason.
+        # Exclude soft-deleted bookmarks so that re-adding a URL after deletion
+        # creates a fresh bookmark rather than matching the trashed one.
         normalized_url = normalize_url(url)
-        q = Q(owner=owner) & (
+        q = Q(owner=owner, deleted=False) & (
             Q(url_normalized=normalized_url) | Q(url_normalized="", url=url)
         )
         return Bookmark.objects.filter(q)

@@ -35,13 +35,17 @@ def query_bookmarks(
     profile: UserProfile,
     search: BookmarkSearch,
 ) -> QuerySet:
-    return _base_bookmarks_query(user, profile, search).filter(is_archived=False)
+    return _base_bookmarks_query(user, profile, search).filter(
+        is_archived=False, deleted=False
+    )
 
 
 def query_archived_bookmarks(
     user: User, profile: UserProfile, search: BookmarkSearch
 ) -> QuerySet:
-    return _base_bookmarks_query(user, profile, search).filter(is_archived=True)
+    return _base_bookmarks_query(user, profile, search).filter(
+        is_archived=True, deleted=False
+    )
 
 
 def query_shared_bookmarks(
@@ -50,11 +54,17 @@ def query_shared_bookmarks(
     search: BookmarkSearch,
     public_only: bool,
 ) -> QuerySet:
-    conditions = Q(shared=True) & Q(owner__profile__enable_sharing=True)
+    conditions = Q(shared=True, deleted=False) & Q(owner__profile__enable_sharing=True)
     if public_only:
         conditions = conditions & Q(owner__profile__enable_public_sharing=True)
 
     return _base_bookmarks_query(user, profile, search).filter(conditions)
+
+
+def query_trash_bookmarks(
+    user: User, profile: UserProfile, search: BookmarkSearch
+) -> QuerySet:
+    return _base_bookmarks_query(user, profile, search).filter(deleted=True)
 
 
 def _convert_ast_to_q_object(ast_node: SearchExpression, profile: UserProfile) -> Q:
@@ -374,7 +384,7 @@ def get_shared_tags_for_query(
         return Tag.objects.none()
 
     # Build conditions similar to query_shared_bookmarks
-    conditions = Q(bookmark__shared=True) & Q(
+    conditions = Q(bookmark__shared=True, bookmark__deleted=False) & Q(
         bookmark__owner__profile__enable_sharing=True
     )
     if public_only:

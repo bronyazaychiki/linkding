@@ -38,6 +38,12 @@ urlpatterns = [
         bookmarks_views.shared_action,
         name="bookmarks.shared.action",
     ),
+    path("bookmarks/trash", bookmarks_views.trash, name="bookmarks.trash"),
+    path(
+        "bookmarks/trash/action",
+        bookmarks_views.trash_action,
+        name="bookmarks.trash.action",
+    ),
     path("bookmarks/new", bookmarks_views.new, name="bookmarks.new"),
     path("bookmarks/close", bookmarks_views.close, name="bookmarks.close"),
     path(
@@ -90,6 +96,7 @@ urlpatterns = [
     path("toasts/acknowledge", toasts_views.acknowledge, name="toasts.acknowledge"),
     # API
     path("api/", include(api_routes.default_router.urls)),
+    path("api/bookmarks/trash/", include(api_routes.trash_router.urls)),
     path("api/bookmarks/", include(api_routes.bookmark_router.urls)),
     path(
         "api/bookmarks/<int:bookmark_id>/assets/",

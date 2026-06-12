@@ -52,7 +52,23 @@ class BookmarkAssetsTestCase(TestCase, BookmarkFactoryMixin):
             os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset3.file))
         )
 
+        # Soft-delete should not delete asset files
         bookmarks.delete_bookmarks(
+            [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
+        )
+
+        self.assertTrue(
+            os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset1.file))
+        )
+        self.assertTrue(
+            os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset2.file))
+        )
+        self.assertTrue(
+            os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset3.file))
+        )
+
+        # Permanent delete should delete asset files
+        bookmarks.delete_bookmarks_permanently(
             [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
         )
 

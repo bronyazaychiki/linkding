@@ -117,7 +117,25 @@ def unarchive_bookmarks(bookmark_ids: [int | str], current_user: User):
 def delete_bookmarks(bookmark_ids: [int | str], current_user: User):
     sanitized_bookmark_ids = _sanitize_id_list(bookmark_ids)
 
-    Bookmark.objects.filter(owner=current_user, id__in=sanitized_bookmark_ids).delete()
+    Bookmark.objects.filter(owner=current_user, id__in=sanitized_bookmark_ids).update(
+        deleted=True, date_deleted=timezone.now()
+    )
+
+
+def restore_bookmarks(bookmark_ids: [int | str], current_user: User):
+    sanitized_bookmark_ids = _sanitize_id_list(bookmark_ids)
+
+    Bookmark.objects.filter(owner=current_user, id__in=sanitized_bookmark_ids).update(
+        deleted=False, date_deleted=None
+    )
+
+
+def delete_bookmarks_permanently(bookmark_ids: [int | str], current_user: User):
+    sanitized_bookmark_ids = _sanitize_id_list(bookmark_ids)
+
+    Bookmark.objects.filter(
+        owner=current_user, id__in=sanitized_bookmark_ids, deleted=True
+    ).delete()
 
 
 def tag_bookmarks(bookmark_ids: [int | str], tag_string: str, current_user: User):

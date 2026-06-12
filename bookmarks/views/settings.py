@@ -278,7 +278,7 @@ def bookmark_import(request: HttpRequest):
 def bookmark_export(request: HttpRequest):
     # noinspection PyBroadException
     try:
-        bookmarks = Bookmark.objects.filter(owner=request.user)
+        bookmarks = Bookmark.objects.filter(owner=request.user, deleted=False)
         # Prefetch tags to prevent n+1 queries
         prefetch_related_objects(bookmarks, "tags")
         file_content = exporter.export_netscape_html(list(bookmarks))

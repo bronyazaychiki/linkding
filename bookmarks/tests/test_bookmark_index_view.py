@@ -632,3 +632,86 @@ class BookmarkIndexViewTestCase(
         html = response.content.decode()
 
         self.assertInHTML('<h2 id="bundles-heading">Bundles</h2>', html, count=0)
+
+    def test_bookmark_list_grouping_with_3_tags(self):
+        user = self.get_or_create_test_user()
+        user.profile.tag_grouping = UserProfile.TAG_GROUPING_BOOKMARK_LIST
+        user.profile.save()
+
+        tag1 = self.setup_tag(name="tag1")
+        tag2 = self.setup_tag(name="tag2")
+        tag3 = self.setup_tag(name="tag3")
+
+        self.setup_bookmark(tags=[tag1])
+        self.setup_bookmark(tags=[tag2])
+        self.setup_bookmark(tags=[tag3])
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+
+        groups = soup.select(".bookmark-group")
+        self.assertEqual(len(groups), 3)
+
+        headers = [g.select_one("h2.bookmark-group-header").text.strip() for g in groups]
+        self.assertEqual(headers, ["#tag1", "#tag2", "#tag3"])
+
+    def test_bookmark_list_grouping_bookmark_with_2_tags(self):
+        user = self.get_or_create_test_user()
+        user.profile.tag_grouping = UserProfile.TAG_GROUPING_BOOKMARK_LIST
+        user.profile.save()
+
+        tag1 = self.setup_tag(name="tag1")
+        tag2 = self.setup_tag(name="tag2")
+
+        self.setup_bookmark(title="multi-tag-bookmark", tags=[tag1, tag2])
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+
+        groups = soup.select(".bookmark-group")
+        self.assertEqual(len(groups), 2)
+
+        group1_items = [a.text.strip() for a in groups[0].select("ul.bookmark-list > li .title a span")]
+        group2_items = [a.text.strip() for a in groups[1].select("ul.bookmark-list > li .title a span")]
+
+        self.assertIn("multi-tag-bookmark", group1_items)
+        self.assertIn("multi-tag-bookmark", group2_items)
+
+    def test_bookmark_list_grouping_empty_results(self):
+        user = self.get_or_create_test_user()
+        user.profile.tag_grouping = UserProfile.TAG_GROUPING_BOOKMARK_LIST
+        user.profile.save()
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+
+        groups = soup.select(".bookmark-group")
+        self.assertEqual(len(groups), 0)
+        self.assertIsNotNone(soup.select_one("div.empty"))
+
+    def test_bookmark_list_grouping_switching_modes(self):
+        user = self.get_or_create_test_user()
+        tag1 = self.setup_tag(name="tag1")
+        self.setup_bookmark(tags=[tag1])
+
+        # Default mode (no grouping for the bookmark list)
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+        self.assertEqual(len(soup.select(".bookmark-group")), 0)
+        self.assertEqual(len(soup.select("ul.bookmark-list > li")), 1)
+
+        # Switch to bookmark list grouping
+        user.profile.tag_grouping = UserProfile.TAG_GROUPING_BOOKMARK_LIST
+        user.profile.save()
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+        self.assertEqual(len(soup.select(".bookmark-group")), 1)
+
+        # Switch back to disabled
+        user.profile.tag_grouping = UserProfile.TAG_GROUPING_DISABLED
+        user.profile.save()
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+        self.assertEqual(len(soup.select(".bookmark-group")), 0)

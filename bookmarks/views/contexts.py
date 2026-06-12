@@ -208,18 +208,65 @@ class BookmarkListContext:
 
         query_set = request_context.get_bookmark_query_set(self.search)
         page_number = request.GET.get("page")
-        paginator = Paginator(query_set, user_profile.items_per_page)
-        bookmarks_page = paginator.get_page(page_number)
-        # Prefetch related objects, this avoids n+1 queries when accessing fields in templates
-        models.prefetch_related_objects(bookmarks_page.object_list, "owner", "tags")
 
-        self.items = [
-            BookmarkItem(request_context, bookmark, user, user_profile)
-            for bookmark in bookmarks_page
-        ]
-        self.is_empty = paginator.count == 0
-        self.bookmarks_page = bookmarks_page
-        self.bookmarks_total = paginator.count
+        self.tag_grouping = user_profile.tag_grouping
+
+        if user_profile.tag_grouping == UserProfile.TAG_GROUPING_BOOKMARK_LIST:
+            query_set = query_set.prefetch_related("tags", "owner")
+
+            groups_dict = {}
+            ungrouped_bookmarks = []
+            for bookmark in query_set:
+                if not bookmark.tags.all():
+                    ungrouped_bookmarks.append(bookmark)
+                for tag in bookmark.tags.all():
+                    if tag.id not in groups_dict:
+                        groups_dict[tag.id] = {"tag": tag, "bookmarks": []}
+                    groups_dict[tag.id]["bookmarks"].append(bookmark)
+
+            groups = sorted(
+                groups_dict.values(), key=lambda g: str.lower(g["tag"].name)
+            )
+
+            if ungrouped_bookmarks:
+                groups.append({"tag": None, "bookmarks": ungrouped_bookmarks})
+
+            paginator = Paginator(groups, user_profile.items_per_page)
+            groups_page = paginator.get_page(page_number)
+
+            self.groups = []
+            for group in groups_page:
+                tag = group["tag"]
+                items = [
+                    BookmarkItem(request_context, bookmark, user, user_profile)
+                    for bookmark in group["bookmarks"]
+                ]
+                tag_item = AddTagItem(request_context, tag) if tag else None
+                self.groups.append(
+                    {
+                        "tag": tag_item,
+                        "items": items,
+                    }
+                )
+
+            self.items = []
+            self.is_empty = paginator.count == 0
+            self.bookmarks_page = groups_page
+            self.bookmarks_total = paginator.count
+        else:
+            paginator = Paginator(query_set, user_profile.items_per_page)
+            bookmarks_page = paginator.get_page(page_number)
+            # Prefetch related objects, this avoids n+1 queries when accessing fields in templates
+            models.prefetch_related_objects(bookmarks_page.object_list, "owner", "tags")
+
+            self.groups = None
+            self.items = [
+                BookmarkItem(request_context, bookmark, user, user_profile)
+                for bookmark in bookmarks_page
+            ]
+            self.is_empty = paginator.count == 0
+            self.bookmarks_page = bookmarks_page
+            self.bookmarks_total = paginator.count
 
         self.return_url = request_context.index()
         self.action_url = request_context.action()
@@ -410,7 +457,7 @@ class TagGroup:
 
     @staticmethod
     def create_tag_groups(context: RequestContext, mode: str, tags: set[Tag]):
-        if mode == UserProfile.TAG_GROUPING_ALPHABETICAL:
+        if mode == UserProfile.TAG_GROUPING_ALPHABETICAL or mode == UserProfile.TAG_GROUPING_BOOKMARK_LIST:
             return TagGroup._create_tag_groups_alphabetical(context, tags)
         elif mode == UserProfile.TAG_GROUPING_DISABLED:
             return TagGroup._create_tag_groups_disabled(context, tags)

@@ -386,9 +386,11 @@ class UserProfile(models.Model):
     ]
     TAG_GROUPING_ALPHABETICAL = "alphabetical"
     TAG_GROUPING_DISABLED = "disabled"
+    TAG_GROUPING_BOOKMARK_LIST = "bookmark_list"
     TAG_GROUPING_CHOICES = [
         (TAG_GROUPING_ALPHABETICAL, "Alphabetical"),
         (TAG_GROUPING_DISABLED, "Disabled"),
+        (TAG_GROUPING_BOOKMARK_LIST, "Bookmark list"),
     ]
     user = models.OneToOneField(User, related_name="profile", on_delete=models.CASCADE)
     theme = models.CharField(
@@ -429,7 +431,7 @@ class UserProfile(models.Model):
         default=TAG_SEARCH_STRICT,
     )
     tag_grouping = models.CharField(
-        max_length=12,
+        max_length=13,
         choices=TAG_GROUPING_CHOICES,
         blank=False,
         default=TAG_GROUPING_ALPHABETICAL,

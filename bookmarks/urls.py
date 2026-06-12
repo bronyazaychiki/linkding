@@ -106,6 +106,11 @@ urlpatterns = [
     path(
         "feeds/<str:feed_key>/shared", feeds.SharedBookmarksFeed(), name="feeds.shared"
     ),
+    path(
+        "feeds/<str:feed_key>/bundle/<int:bundle_id>",
+        feeds.BundleBookmarksFeed(),
+        name="feeds.bundle",
+    ),
     path("feeds/shared", feeds.PublicSharedBookmarksFeed(), name="feeds.public_shared"),
     # Health check
     path("health", health_view, name="health"),

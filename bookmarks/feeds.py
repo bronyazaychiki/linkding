@@ -7,7 +7,13 @@ from django.http import HttpRequest
 from django.urls import reverse
 
 from bookmarks import queries
-from bookmarks.models import Bookmark, BookmarkSearch, FeedToken, UserProfile
+from bookmarks.models import (
+    Bookmark,
+    BookmarkBundle,
+    BookmarkSearch,
+    FeedToken,
+    UserProfile,
+)
 from bookmarks.views import access
 
 
@@ -16,6 +22,7 @@ class FeedContext:
     request: HttpRequest
     feed_token: FeedToken | None
     query_set: QuerySet[Bookmark]
+    bundle: BookmarkBundle | None = None
 
 
 def sanitize(text: str):
@@ -119,3 +126,34 @@ class PublicSharedBookmarksFeed(BaseBookmarksFeed):
 
     def link(self, context: FeedContext):
         return reverse("linkding:feeds.public_shared")
+
+
+class BundleBookmarksFeed(BaseBookmarksFeed):
+    def get_object(self, request, feed_key: str, bundle_id: int):
+        feed_token = FeedToken.objects.get(key__exact=feed_key) if feed_key else None
+        bundle = access.bundle_read(request, bundle_id)
+
+        search = BookmarkSearch(
+            q=request.GET.get("q", ""),
+            unread=request.GET.get("unread", ""),
+            shared=request.GET.get("shared", ""),
+            sort=request.GET.get("sort", ""),
+            bundle=bundle,
+        )
+        query_set = self.get_query_set(feed_token, search)
+        return FeedContext(request, feed_token, query_set, bundle)
+
+    def get_query_set(self, feed_token: FeedToken, search: BookmarkSearch):
+        return queries.query_bookmarks(feed_token.user, feed_token.user.profile, search)
+
+    def title(self, context: FeedContext):
+        return sanitize(context.bundle.name)
+
+    def description(self, context: FeedContext):
+        return sanitize(context.bundle.name)
+
+    def link(self, context: FeedContext):
+        return reverse(
+            "linkding:feeds.bundle",
+            args=[context.feed_token.key, context.bundle.id],
+        )

@@ -6,6 +6,7 @@ import urllib.parse
 from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from bookmarks.feeds import sanitize
 from bookmarks.models import FeedToken, User
@@ -409,3 +410,76 @@ class FeedsTestCase(TestCase, BookmarkFactoryMixin):
             reverse("linkding:feeds.all", args=[self.token.key]) + "?bundle=invalid"
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_bundle_returns_matching_bookmarks(self):
+        tag1 = self.setup_tag()
+        matching_bookmarks = [
+            self.setup_bookmark(tags=[tag1], description="test description"),
+            self.setup_bookmark(tags=[tag1], description="test description"),
+        ]
+        # Bookmarks that do not match the bundle filter
+        self.setup_bookmark()
+        self.setup_bookmark()
+
+        bundle = self.setup_bundle(all_tags=tag1.name)
+
+        response = self.client.get(
+            reverse("linkding:feeds.bundle", args=[self.token.key, bundle.id])
+        )
+        self.assertEqual(response.status_code, 200)
+        # Title is derived dynamically from the bundle name
+        self.assertContains(response, f"<title>{bundle.name}</title>")
+        self.assertFeedItems(response, matching_bookmarks)
+
+    def test_bundle_empty_returns_valid_rss_with_zero_items(self):
+        self.setup_bookmark()
+        self.setup_bookmark()
+
+        # Bundle filter that matches none of the bookmarks
+        bundle = self.setup_bundle(all_tags="nonexistenttag")
+
+        response = self.client.get(
+            reverse("linkding:feeds.bundle", args=[self.token.key, bundle.id])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "<rss")
+        self.assertContains(response, f"<title>{bundle.name}</title>")
+        self.assertContains(response, "<item>", count=0)
+
+    def test_bundle_returns_404_for_invalid_bundle_id(self):
+        self.setup_bookmark()
+
+        response = self.client.get(
+            reverse("linkding:feeds.bundle", args=[self.token.key, 999999])
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_bundle_sort_affects_item_order(self):
+        # Bundles have no sort field, so the feed honors the "sort" query param
+        tag1 = self.setup_tag()
+        oldest = self.setup_bookmark(
+            tags=[tag1], added=timezone.now() - datetime.timedelta(days=3)
+        )
+        middle = self.setup_bookmark(
+            tags=[tag1], added=timezone.now() - datetime.timedelta(days=2)
+        )
+        newest = self.setup_bookmark(
+            tags=[tag1], added=timezone.now() - datetime.timedelta(days=1)
+        )
+        bundle = self.setup_bundle(all_tags=tag1.name)
+
+        feed_url = reverse("linkding:feeds.bundle", args=[self.token.key, bundle.id])
+
+        # Ascending: oldest first
+        response = self.client.get(feed_url + "?sort=added_asc")
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertLess(content.index(oldest.url), content.index(middle.url))
+        self.assertLess(content.index(middle.url), content.index(newest.url))
+
+        # Descending: newest first
+        response = self.client.get(feed_url + "?sort=added_desc")
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertLess(content.index(newest.url), content.index(middle.url))
+        self.assertLess(content.index(middle.url), content.index(oldest.url))

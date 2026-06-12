@@ -3,6 +3,7 @@ import logging
 import os
 
 from django.conf import settings
+from django.db.models import Q
 from django.http import Http404, StreamingHttpResponse
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -28,6 +29,7 @@ from bookmarks.models import (
 )
 from bookmarks.services import assets, auto_tagging, bookmarks, bundles, website_loader
 from bookmarks.type_defs import HttpRequest
+from bookmarks.utils import normalize_url
 from bookmarks.views import access
 
 logger = logging.getLogger(__name__)
@@ -103,8 +105,13 @@ class BookmarkViewSet(
         bookmarks.unarchive_bookmark(bookmark)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @action(methods=["get"], detail=False)
+    @action(methods=["get", "post"], detail=False)
     def check(self, request: HttpRequest):
+        if request.method == "POST":
+            return self._check_bulk(request)
+        return self._check_single(request)
+
+    def _check_single(self, request: HttpRequest):
         url = request.GET.get("url")
         ignore_cache = request.GET.get("ignore_cache", False) in ["true"]
         bookmark = Bookmark.query_existing(request.user, url).first()
@@ -134,6 +141,80 @@ class BookmarkViewSet(
             },
             status=status.HTTP_200_OK,
         )
+
+    def _check_bulk(self, request: HttpRequest):
+        urls = request.data.get("urls", [])
+        if not isinstance(urls, list):
+            return Response(
+                {"error": "'urls' must be a list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Deduplicate by normalized URL, preserving the first original URL per
+        # normalized form so the caller gets exactly one result per unique URL.
+        seen_normalized: dict[str, str] = {}
+        for url in urls:
+            if not isinstance(url, str):
+                continue
+            normalized = normalize_url(url)
+            key = normalized or url
+            if key not in seen_normalized:
+                seen_normalized[key] = url
+
+        unique_urls = list(seen_normalized.values())
+
+        # Single query: fetch all bookmarks matching any of the URLs by
+        # url_normalized or (when url_normalized is empty) by raw url.
+        if unique_urls:
+            q = Q(owner=request.user) & Q(
+                *(
+                    Q(url_normalized=normalize_url(u))
+                    | Q(url_normalized="", url=u)
+                    for u in unique_urls
+                ),
+                _connector=Q.OR,
+            )
+            fetched = Bookmark.objects.filter(q)
+        else:
+            fetched = Bookmark.objects.none()
+
+        # Build lookup maps so we can resolve each URL to its bookmark in O(1).
+        by_normalized: dict[str, Bookmark] = {}
+        by_url: dict[str, Bookmark] = {}
+        for bm in fetched:
+            if bm.url_normalized:
+                by_normalized[bm.url_normalized] = bm
+            by_url[bm.url] = bm
+
+        profile = request.user.profile
+        results = []
+        for url in unique_urls:
+            normalized = normalize_url(url)
+            bookmark = by_normalized.get(normalized) or by_url.get(url)
+            bookmark_data = self.get_serializer(bookmark).data if bookmark else None
+
+            metadata = website_loader.load_website_metadata(url, ignore_cache=False)
+
+            auto_tags = []
+            if profile.auto_tagging_rules:
+                try:
+                    auto_tags = auto_tagging.get_tags(profile.auto_tagging_rules, url)
+                except Exception as e:
+                    logger.error(
+                        f"Failed to auto-tag bookmark. url={url}",
+                        exc_info=e,
+                    )
+
+            results.append(
+                {
+                    "url": url,
+                    "bookmark": bookmark_data,
+                    "metadata": metadata.to_dict(),
+                    "auto_tags": auto_tags,
+                }
+            )
+
+        return Response({"results": results}, status=status.HTTP_200_OK)
 
     @action(methods=["post"], detail=False)
     def singlefile(self, request: HttpRequest):

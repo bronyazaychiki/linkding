@@ -632,3 +632,122 @@ class BookmarkIndexViewTestCase(
         html = response.content.decode()
 
         self.assertInHTML('<h2 id="bundles-heading">Bundles</h2>', html, count=0)
+
+    def enable_grouping(self):
+        user_profile = self.user.profile
+        user_profile.tag_grouping = UserProfile.TAG_GROUPING_BOOKMARK_LIST
+        user_profile.save()
+
+    def assertBookmarkGroups(self, response, expected_groups):
+        soup = self.make_soup(response.content.decode())
+        group_divs = soup.select("div.bookmark-group")
+        self.assertEqual(len(group_divs), len(expected_groups))
+
+        for group_div, (expected_name, expected_bookmarks) in zip(
+            group_divs, expected_groups, strict=True
+        ):
+            header = group_div.select_one("h2.bookmark-group-header")
+            self.assertIsNotNone(header)
+            self.assertEqual(header.text.strip(), expected_name)
+
+            items = group_div.select("ul.bookmark-list > li")
+            self.assertEqual(len(items), len(expected_bookmarks))
+
+            for bookmark in expected_bookmarks:
+                anchor = group_div.select_one(
+                    f'ul.bookmark-list > li a[href="{bookmark.url}"]'
+                )
+                self.assertIsNotNone(
+                    anchor,
+                    msg=f"{bookmark.url} not found in group '{expected_name}'",
+                )
+
+    def test_grouping_by_bookmark_list_groups_by_tag(self):
+        self.enable_grouping()
+        tag_a = self.setup_tag(name="alpha")
+        tag_b = self.setup_tag(name="beta")
+        tag_c = self.setup_tag(name="gamma")
+        bookmark_a = self.setup_bookmark(tags=[tag_a])
+        bookmark_b = self.setup_bookmark(tags=[tag_b])
+        bookmark_c = self.setup_bookmark(tags=[tag_c])
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+
+        self.assertBookmarkGroups(
+            response,
+            [
+                ("alpha", [bookmark_a]),
+                ("beta", [bookmark_b]),
+                ("gamma", [bookmark_c]),
+            ],
+        )
+
+    def test_grouping_by_bookmark_list_repeats_bookmark_in_each_tag_group(self):
+        self.enable_grouping()
+        tag_a = self.setup_tag(name="alpha")
+        tag_b = self.setup_tag(name="beta")
+        bookmark = self.setup_bookmark(tags=[tag_a, tag_b])
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+
+        self.assertBookmarkGroups(
+            response,
+            [
+                ("alpha", [bookmark]),
+                ("beta", [bookmark]),
+            ],
+        )
+
+    def test_grouping_by_bookmark_list_with_empty_results(self):
+        self.enable_grouping()
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+
+        self.assertContains(response, "You have no bookmarks yet")
+        soup = self.make_soup(response.content.decode())
+        self.assertEqual(len(soup.select("div.bookmark-group")), 0)
+
+    def test_switching_grouping_modes_changes_rendering(self):
+        tag = self.setup_tag(name="alpha")
+        bookmark = self.setup_bookmark(tags=[tag])
+
+        # Default (alphabetical) renders a single flat list, no groups
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        soup = self.make_soup(response.content.decode())
+        self.assertEqual(len(soup.select("div.bookmark-group")), 0)
+        self.assertEqual(len(soup.select("ul.bookmark-list")), 1)
+        self.assertVisibleBookmarks(response, [bookmark])
+
+        # Bookmark list grouping renders groups
+        self.enable_grouping()
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        self.assertBookmarkGroups(response, [("alpha", [bookmark])])
+
+    def test_grouping_by_bookmark_list_paginates_by_group(self):
+        self.enable_grouping()
+        user_profile = self.user.profile
+        user_profile.items_per_page = 2
+        user_profile.save()
+
+        tag_a = self.setup_tag(name="alpha")
+        tag_b = self.setup_tag(name="beta")
+        tag_c = self.setup_tag(name="gamma")
+        # The "alpha" group holds two bookmarks; "beta" and "gamma" one each.
+        # With 2 groups per page, page 1 contains 3 bookmarks across 2 groups,
+        # proving pagination is by group rather than by individual bookmark.
+        bookmark_a1 = self.setup_bookmark(tags=[tag_a])
+        bookmark_a2 = self.setup_bookmark(tags=[tag_a])
+        bookmark_b = self.setup_bookmark(tags=[tag_b])
+        bookmark_c = self.setup_bookmark(tags=[tag_c])
+
+        response = self.client.get(reverse("linkding:bookmarks.index"))
+        self.assertBookmarkGroups(
+            response,
+            [
+                ("alpha", [bookmark_a1, bookmark_a2]),
+                ("beta", [bookmark_b]),
+            ],
+        )
+
+        response = self.client.get(reverse("linkding:bookmarks.index") + "?page=2")
+        self.assertBookmarkGroups(response, [("gamma", [bookmark_c])])

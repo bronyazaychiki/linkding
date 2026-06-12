@@ -30,6 +30,9 @@ from bookmarks.views import access
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 
+# Group name used for bookmarks without any tags when grouping the bookmark list
+UNTAGGED_GROUP_NAME = "Untagged"
+
 
 class RequestContext:
     index_view = "linkding:bookmarks.index"
@@ -193,6 +196,12 @@ class BookmarkItem:
         )
 
 
+class BookmarkGroup:
+    def __init__(self, name: str, items: list[BookmarkItem]) -> None:
+        self.name = name
+        self.items = items
+
+
 class BookmarkListContext:
     request_context = RequestContext
 
@@ -208,18 +217,18 @@ class BookmarkListContext:
 
         query_set = request_context.get_bookmark_query_set(self.search)
         page_number = request.GET.get("page")
-        paginator = Paginator(query_set, user_profile.items_per_page)
-        bookmarks_page = paginator.get_page(page_number)
-        # Prefetch related objects, this avoids n+1 queries when accessing fields in templates
-        models.prefetch_related_objects(bookmarks_page.object_list, "owner", "tags")
 
-        self.items = [
-            BookmarkItem(request_context, bookmark, user, user_profile)
-            for bookmark in bookmarks_page
-        ]
-        self.is_empty = paginator.count == 0
-        self.bookmarks_page = bookmarks_page
-        self.bookmarks_total = paginator.count
+        self.is_grouped = (
+            user_profile.tag_grouping == UserProfile.TAG_GROUPING_BOOKMARK_LIST
+        )
+        if self.is_grouped:
+            self._init_grouped(
+                request_context, query_set, page_number, user, user_profile
+            )
+        else:
+            self._init_flat(
+                request_context, query_set, page_number, user, user_profile
+            )
 
         self.return_url = request_context.index()
         self.action_url = request_context.action()
@@ -239,6 +248,71 @@ class BookmarkListContext:
         self.collapse_side_panel = user_profile.collapse_side_panel
         self.is_preview = False
         self.snapshot_feature_enabled = settings.LD_ENABLE_SNAPSHOTS
+
+    def _init_flat(
+        self, request_context, query_set, page_number, user, user_profile
+    ) -> None:
+        paginator = Paginator(query_set, user_profile.items_per_page)
+        bookmarks_page = paginator.get_page(page_number)
+        # Prefetch related objects, this avoids n+1 queries when accessing fields in templates
+        models.prefetch_related_objects(bookmarks_page.object_list, "owner", "tags")
+
+        self.items = [
+            BookmarkItem(request_context, bookmark, user, user_profile)
+            for bookmark in bookmarks_page
+        ]
+        self.groups = []
+        self.is_empty = paginator.count == 0
+        self.bookmarks_page = bookmarks_page
+        self.bookmarks_total = paginator.count
+
+    def _init_grouped(
+        self, request_context, query_set, page_number, user, user_profile
+    ) -> None:
+        # Materialize the full result set so it can be grouped by tag before
+        # paginating. Prefetch tags (and owner) to avoid n+1 queries.
+        query_set = query_set.prefetch_related("owner", "tags")
+        bookmarks = list(query_set)
+
+        # Bucket bookmarks by tag. A bookmark with multiple tags appears in each
+        # of its tag groups; bookmarks without tags go into a dedicated group.
+        # Grouping is case-insensitive and uses the first-seen tag name for the
+        # group header, matching the tag cloud behavior.
+        groups_by_key: dict[str, tuple[str, list[Bookmark]]] = {}
+        untagged: list[Bookmark] = []
+        for bookmark in bookmarks:
+            tags = list(bookmark.tags.all())
+            if not tags:
+                untagged.append(bookmark)
+                continue
+            for tag in tags:
+                key = tag.name.lower()
+                if key not in groups_by_key:
+                    groups_by_key[key] = (tag.name, [])
+                groups_by_key[key][1].append(bookmark)
+
+        grouped = [groups_by_key[key] for key in sorted(groups_by_key.keys())]
+        if untagged:
+            grouped.append((UNTAGGED_GROUP_NAME, untagged))
+
+        # Paginate by groups rather than by individual bookmarks
+        paginator = Paginator(grouped, user_profile.items_per_page)
+        groups_page = paginator.get_page(page_number)
+
+        self.items = []
+        self.groups = [
+            BookmarkGroup(
+                name,
+                [
+                    BookmarkItem(request_context, bookmark, user, user_profile)
+                    for bookmark in group_bookmarks
+                ],
+            )
+            for name, group_bookmarks in groups_page
+        ]
+        self.is_empty = paginator.count == 0
+        self.bookmarks_page = groups_page
+        self.bookmarks_total = len(bookmarks)
 
     @staticmethod
     def generate_return_url(search: BookmarkSearch, base_url: str, page: int = None):
@@ -414,6 +488,10 @@ class TagGroup:
             return TagGroup._create_tag_groups_alphabetical(context, tags)
         elif mode == UserProfile.TAG_GROUPING_DISABLED:
             return TagGroup._create_tag_groups_disabled(context, tags)
+        elif mode == UserProfile.TAG_GROUPING_BOOKMARK_LIST:
+            # Bookmark list grouping only affects the bookmark list itself; the
+            # tag cloud falls back to alphabetical grouping.
+            return TagGroup._create_tag_groups_alphabetical(context, tags)
         else:
             raise ValueError(f"{mode} is not a valid tag grouping mode")
 

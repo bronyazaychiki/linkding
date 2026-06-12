@@ -3,6 +3,7 @@ import logging
 import os
 
 from django.conf import settings
+from django.db.models import Q
 from django.http import Http404, StreamingHttpResponse
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -28,6 +29,7 @@ from bookmarks.models import (
 )
 from bookmarks.services import assets, auto_tagging, bookmarks, bundles, website_loader
 from bookmarks.type_defs import HttpRequest
+from bookmarks.utils import normalize_url
 from bookmarks.views import access
 
 logger = logging.getLogger(__name__)
@@ -134,6 +136,64 @@ class BookmarkViewSet(
             },
             status=status.HTTP_200_OK,
         )
+
+    @check.mapping.post
+    def bulk_check(self, request: HttpRequest):
+        urls = request.data.get("urls", [])
+        user = request.user
+        profile = user.profile
+
+        # Deduplicate URLs while preserving order so that we return exactly one
+        # result per unique URL
+        unique_urls = list(dict.fromkeys(urls))
+
+        # Resolve all existing bookmarks in a single query to avoid N+1 lookups.
+        # Mirror Bookmark.query_existing by matching on the normalized URL, or
+        # falling back to the exact URL when no normalized URL was generated.
+        normalized_by_url = {url: normalize_url(url) for url in unique_urls}
+        q = Q(owner=user) & (
+            Q(url_normalized__in=normalized_by_url.values())
+            | Q(url_normalized="", url__in=unique_urls)
+        )
+        bookmarks_by_normalized = {}
+        bookmarks_by_url = {}
+        for bookmark in Bookmark.objects.filter(q):
+            if bookmark.url_normalized:
+                bookmarks_by_normalized[bookmark.url_normalized] = bookmark
+            else:
+                bookmarks_by_url[bookmark.url] = bookmark
+
+        results = []
+        for url in unique_urls:
+            normalized_url = normalized_by_url[url]
+            bookmark = bookmarks_by_normalized.get(
+                normalized_url
+            ) or bookmarks_by_url.get(url)
+            bookmark_data = self.get_serializer(bookmark).data if bookmark else None
+
+            # Reuse the cached metadata loader to keep the LRU cache intact
+            metadata = website_loader.load_website_metadata(url, ignore_cache=False)
+
+            auto_tags = []
+            if profile.auto_tagging_rules:
+                try:
+                    auto_tags = auto_tagging.get_tags(profile.auto_tagging_rules, url)
+                except Exception as e:
+                    logger.error(
+                        f"Failed to auto-tag bookmark. url={url}",
+                        exc_info=e,
+                    )
+
+            results.append(
+                {
+                    "url": url,
+                    "bookmark": bookmark_data,
+                    "metadata": metadata.to_dict(),
+                    "auto_tags": auto_tags,
+                }
+            )
+
+        return Response({"results": results}, status=status.HTTP_200_OK)
 
     @action(methods=["post"], detail=False)
     def singlefile(self, request: HttpRequest):

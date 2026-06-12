@@ -1160,6 +1160,205 @@ class BookmarksApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
                 "https://example.com", ignore_cache=True
             )
 
+    def test_bulk_check_returns_results_for_new_urls(self):
+        self.authenticate()
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            mock_load_website_metadata.return_value = WebsiteMetadata(
+                "https://example.com",
+                "Scraped title",
+                "Scraped description",
+                "https://example.com/preview.png",
+            )
+
+            url = reverse("linkding:bookmark-check")
+            urls = [
+                "https://example.com/a",
+                "https://example.com/b",
+                "https://example.com/c",
+            ]
+            response = self.post(
+                url, {"urls": urls}, expected_status_code=status.HTTP_200_OK
+            )
+
+        results = response.data["results"]
+        self.assertEqual(len(results), 3)
+        self.assertEqual([result["url"] for result in results], urls)
+        for result in results:
+            self.assertIsNone(result["bookmark"])
+            self.assertIsNotNone(result["metadata"])
+            self.assertCountEqual(result["auto_tags"], [])
+
+        # Metadata is loaded once per URL, reusing the cache (ignore_cache=False)
+        self.assertEqual(mock_load_website_metadata.call_count, 3)
+        for check_url in urls:
+            mock_load_website_metadata.assert_any_call(check_url, ignore_cache=False)
+
+    def test_bulk_check_returns_mix_of_existing_and_new_bookmarks(self):
+        self.authenticate()
+
+        existing_bookmark = self.setup_bookmark(
+            url="https://example.com/existing",
+            title="Existing title",
+            description="Existing description",
+        )
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            mock_load_website_metadata.return_value = WebsiteMetadata(
+                "https://example.com", None, None, None
+            )
+
+            url = reverse("linkding:bookmark-check")
+            urls = ["https://example.com/existing", "https://example.com/new"]
+            response = self.post(
+                url, {"urls": urls}, expected_status_code=status.HTTP_200_OK
+            )
+
+        results = response.data["results"]
+        self.assertEqual(len(results), 2)
+        results_by_url = {result["url"]: result for result in results}
+
+        existing_result = results_by_url["https://example.com/existing"]
+        self.assertIsNotNone(existing_result["bookmark"])
+        self.assertEqual(existing_bookmark.id, existing_result["bookmark"]["id"])
+        self.assertEqual(existing_bookmark.url, existing_result["bookmark"]["url"])
+
+        new_result = results_by_url["https://example.com/new"]
+        self.assertIsNone(new_result["bookmark"])
+
+    def test_bulk_check_matches_bookmark_using_normalized_url(self):
+        self.authenticate()
+
+        # Create bookmark with one URL variant
+        bookmark = self.setup_bookmark(
+            url="https://EXAMPLE.COM/path/?z=1&a=2",
+            title="Example title",
+        )
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            mock_load_website_metadata.return_value = WebsiteMetadata(
+                "https://example.com", None, None, None
+            )
+
+            # Check with a different variant that normalizes to the same URL
+            url = reverse("linkding:bookmark-check")
+            response = self.post(
+                url,
+                {"urls": ["https://example.com/path?a=2&z=1"]},
+                expected_status_code=status.HTTP_200_OK,
+            )
+
+        results = response.data["results"]
+        self.assertEqual(len(results), 1)
+        self.assertIsNotNone(results[0]["bookmark"])
+        self.assertEqual(bookmark.id, results[0]["bookmark"]["id"])
+
+    def test_bulk_check_returns_empty_results_for_empty_list(self):
+        self.authenticate()
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            url = reverse("linkding:bookmark-check")
+            response = self.post(
+                url, {"urls": []}, expected_status_code=status.HTTP_200_OK
+            )
+
+            self.assertEqual(response.data["results"], [])
+            mock_load_website_metadata.assert_not_called()
+
+    def test_bulk_check_deduplicates_urls(self):
+        self.authenticate()
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            mock_load_website_metadata.return_value = WebsiteMetadata(
+                "https://example.com", None, None, None
+            )
+
+            url = reverse("linkding:bookmark-check")
+            urls = [
+                "https://example.com/dup",
+                "https://example.com/dup",
+                "https://example.com/dup",
+            ]
+            response = self.post(
+                url, {"urls": urls}, expected_status_code=status.HTTP_200_OK
+            )
+
+        results = response.data["results"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["url"], "https://example.com/dup")
+        # Each unique URL is only loaded once
+        self.assertEqual(mock_load_website_metadata.call_count, 1)
+
+    def test_bulk_check_returns_matching_auto_tags_per_url(self):
+        self.authenticate()
+
+        profile = self.get_or_create_test_user().profile
+        profile.auto_tagging_rules = "example.com tag1 tag2"
+        profile.save()
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            mock_load_website_metadata.return_value = WebsiteMetadata(
+                "https://example.com", None, None, None
+            )
+
+            url = reverse("linkding:bookmark-check")
+            urls = ["https://example.com/a", "https://other.com/b"]
+            response = self.post(
+                url, {"urls": urls}, expected_status_code=status.HTTP_200_OK
+            )
+
+        results_by_url = {result["url"]: result for result in response.data["results"]}
+        self.assertCountEqual(
+            results_by_url["https://example.com/a"]["auto_tags"], ["tag1", "tag2"]
+        )
+        self.assertCountEqual(results_by_url["https://other.com/b"]["auto_tags"], [])
+
+    def test_check_single_url_still_works_after_bulk_check(self):
+        self.authenticate()
+
+        bookmark = self.setup_bookmark(
+            url="https://example.com",
+            title="Example title",
+        )
+
+        with patch.object(
+            website_loader, "load_website_metadata"
+        ) as mock_load_website_metadata:
+            mock_load_website_metadata.return_value = WebsiteMetadata(
+                "https://example.com",
+                "Scraped title",
+                "Scraped description",
+                "https://example.com/preview.png",
+            )
+
+            url = reverse("linkding:bookmark-check")
+            check_url = urllib.parse.quote_plus("https://example.com")
+            response = self.get(
+                f"{url}?url={check_url}", expected_status_code=status.HTTP_200_OK
+            )
+
+        # Single-URL check returns a flat object, not a "results" list
+        self.assertNotIn("results", response.data)
+        self.assertIsNotNone(response.data["bookmark"])
+        self.assertEqual(bookmark.id, response.data["bookmark"]["id"])
+        self.assertIsNotNone(response.data["metadata"])
+        self.assertIn("auto_tags", response.data)
+        mock_load_website_metadata.assert_called_once_with(
+            "https://example.com", ignore_cache=False
+        )
+
     def test_can_only_access_own_bookmarks(self):
         self.authenticate()
         self.setup_bookmark()

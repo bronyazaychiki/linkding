@@ -46,6 +46,7 @@ class BookmarkBundleSerializer(serializers.ModelSerializer):
             "excluded_tags",
             "filter_unread",
             "filter_shared",
+            "filter_sort",
             "order",
             "date_created",
             "date_modified",

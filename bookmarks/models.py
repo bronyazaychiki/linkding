@@ -194,6 +194,17 @@ class BookmarkBundle(models.Model):
         (FILTER_STATE_YES, "Shared"),
         (FILTER_STATE_NO, "Unshared"),
     ]
+    SORT_ADDED_ASC = "added_asc"
+    SORT_ADDED_DESC = "added_desc"
+    SORT_TITLE_ASC = "title_asc"
+    SORT_TITLE_DESC = "title_desc"
+    SORT_CHOICES = [
+        ("", "Default"),
+        (SORT_ADDED_ASC, "Added ↑"),
+        (SORT_ADDED_DESC, "Added ↓"),
+        (SORT_TITLE_ASC, "Title ↑"),
+        (SORT_TITLE_DESC, "Title ↓"),
+    ]
 
     name = models.CharField(max_length=256, blank=False)
     search = models.CharField(max_length=256, blank=True)
@@ -211,6 +222,12 @@ class BookmarkBundle(models.Model):
         choices=FILTER_SHARED_CHOICES,
         blank=False,
         default=FILTER_STATE_OFF,
+    )
+    filter_sort = models.CharField(
+        max_length=20,
+        choices=SORT_CHOICES,
+        blank=True,
+        default="",
     )
     order = models.IntegerField(null=False, default=0)
     date_created = models.DateTimeField(auto_now_add=True, null=False)

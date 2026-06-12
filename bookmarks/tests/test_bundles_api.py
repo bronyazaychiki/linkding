@@ -1,7 +1,7 @@
 from django.urls import reverse
 from rest_framework import status
 
-from bookmarks.models import BookmarkBundle
+from bookmarks.models import BookmarkBundle, BookmarkSearch
 from bookmarks.tests.helpers import BookmarkFactoryMixin, LinkdingApiTestCase
 
 
@@ -15,6 +15,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         self.assertEqual(bundle.excluded_tags, data["excluded_tags"])
         self.assertEqual(bundle.filter_unread, data["filter_unread"])
         self.assertEqual(bundle.filter_shared, data["filter_shared"])
+        self.assertEqual(bundle.filter_sort, data["filter_sort"])
         self.assertEqual(bundle.order, data["order"])
         self.assertEqual(
             bundle.date_created.isoformat().replace("+00:00", "Z"), data["date_created"]
@@ -331,3 +332,95 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         self.assertEqual(response.data["results"][0]["name"], "First Bundle")
         self.assertEqual(response.data["results"][1]["name"], "Second Bundle")
         self.assertEqual(response.data["results"][2]["name"], "Third Bundle")
+
+    def test_bundle_detail_includes_filter_sort(self):
+        self.authenticate()
+
+        bundle = self.setup_bundle(
+            name="Sorted Bundle",
+            filter_sort=BookmarkSearch.SORT_TITLE_ASC,
+        )
+
+        url = reverse("linkding:bundle-detail", kwargs={"pk": bundle.id})
+        response = self.get(url, expected_status_code=status.HTTP_200_OK)
+
+        self.assertEqual(response.data["filter_sort"], BookmarkSearch.SORT_TITLE_ASC)
+        self.assertBundle(bundle, response.data)
+
+    def test_bundle_detail_filter_sort_defaults_to_empty(self):
+        self.authenticate()
+
+        bundle = self.setup_bundle(name="Default Sort Bundle")
+
+        url = reverse("linkding:bundle-detail", kwargs={"pk": bundle.id})
+        response = self.get(url, expected_status_code=status.HTTP_200_OK)
+
+        self.assertEqual(response.data["filter_sort"], "")
+
+    def test_create_bundle_with_filter_sort(self):
+        self.authenticate()
+
+        bundle_data = {
+            "name": "Sorted Bundle",
+            "filter_sort": BookmarkSearch.SORT_TITLE_DESC,
+        }
+
+        url = reverse("linkding:bundle-list")
+        response = self.post(
+            url, bundle_data, expected_status_code=status.HTTP_201_CREATED
+        )
+
+        bundle = BookmarkBundle.objects.get(id=response.data["id"])
+        self.assertEqual(bundle.filter_sort, BookmarkSearch.SORT_TITLE_DESC)
+        self.assertBundle(bundle, response.data)
+
+    def test_create_bundle_filter_sort_defaults_to_empty(self):
+        self.authenticate()
+
+        bundle_data = {"name": "No Sort Bundle"}
+
+        url = reverse("linkding:bundle-list")
+        response = self.post(
+            url, bundle_data, expected_status_code=status.HTTP_201_CREATED
+        )
+
+        bundle = BookmarkBundle.objects.get(id=response.data["id"])
+        self.assertEqual(bundle.filter_sort, "")
+
+    def test_update_bundle_filter_sort(self):
+        self.authenticate()
+
+        bundle = self.setup_bundle(
+            name="Update Sort Bundle",
+            filter_sort=BookmarkSearch.SORT_ADDED_DESC,
+        )
+
+        updated_data = {"filter_sort": BookmarkSearch.SORT_TITLE_ASC}
+
+        url = reverse("linkding:bundle-detail", kwargs={"pk": bundle.id})
+        response = self.patch(
+            url, updated_data, expected_status_code=status.HTTP_200_OK
+        )
+
+        bundle.refresh_from_db()
+        self.assertEqual(bundle.filter_sort, BookmarkSearch.SORT_TITLE_ASC)
+        self.assertBundle(bundle, response.data)
+
+    def test_update_bundle_clear_filter_sort(self):
+        self.authenticate()
+
+        bundle = self.setup_bundle(
+            name="Clear Sort Bundle",
+            filter_sort=BookmarkSearch.SORT_TITLE_ASC,
+        )
+
+        updated_data = {"filter_sort": ""}
+
+        url = reverse("linkding:bundle-detail", kwargs={"pk": bundle.id})
+        response = self.patch(
+            url, updated_data, expected_status_code=status.HTTP_200_OK
+        )
+
+        bundle.refresh_from_db()
+        self.assertEqual(bundle.filter_sort, "")
+        self.assertBundle(bundle, response.data)

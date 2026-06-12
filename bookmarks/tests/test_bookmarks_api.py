@@ -152,6 +152,70 @@ class BookmarksApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         )
         self.assertBookmarkListEqual(response.data["results"], bookmarks)
 
+    def test_list_bookmarks_should_sort_by_bundle_filter_sort(self):
+        self.authenticate()
+        # Create bookmarks where title order differs from date-added order
+        b1 = self.setup_bookmark(title="Zebra")
+        b2 = self.setup_bookmark(title="Apple")
+        b3 = self.setup_bookmark(title="Mango")
+
+        bundle = self.setup_bundle(
+            filter_sort=BookmarkSearch.SORT_TITLE_ASC,
+        )
+
+        response = self.get(
+            reverse("linkding:bookmark-list") + f"?bundle={bundle.id}",
+            expected_status_code=status.HTTP_200_OK,
+        )
+
+        # Should be sorted by title ascending, not by date added descending
+        self.assertEqual(len(response.data["results"]), 3)
+        self.assertEqual(response.data["results"][0]["id"], b2.id)  # Apple
+        self.assertEqual(response.data["results"][1]["id"], b3.id)  # Mango
+        self.assertEqual(response.data["results"][2]["id"], b1.id)  # Zebra
+
+    def test_list_bookmarks_bundle_filter_sort_overrides_url_sort(self):
+        self.authenticate()
+        b1 = self.setup_bookmark(title="Zebra")
+        b2 = self.setup_bookmark(title="Apple")
+        b3 = self.setup_bookmark(title="Mango")
+
+        bundle = self.setup_bundle(
+            filter_sort=BookmarkSearch.SORT_TITLE_ASC,
+        )
+
+        # URL sort says title_desc, but bundle says title_asc — bundle wins
+        response = self.get(
+            reverse("linkding:bookmark-list")
+            + f"?bundle={bundle.id}&sort={BookmarkSearch.SORT_TITLE_DESC}",
+            expected_status_code=status.HTTP_200_OK,
+        )
+
+        self.assertEqual(len(response.data["results"]), 3)
+        self.assertEqual(response.data["results"][0]["id"], b2.id)  # Apple
+        self.assertEqual(response.data["results"][1]["id"], b3.id)  # Mango
+        self.assertEqual(response.data["results"][2]["id"], b1.id)  # Zebra
+
+    def test_list_bookmarks_bundle_without_filter_sort_uses_url_sort(self):
+        self.authenticate()
+        b1 = self.setup_bookmark(title="Zebra")
+        b2 = self.setup_bookmark(title="Apple")
+        b3 = self.setup_bookmark(title="Mango")
+
+        # Bundle has no persisted sort
+        bundle = self.setup_bundle()
+
+        response = self.get(
+            reverse("linkding:bookmark-list")
+            + f"?bundle={bundle.id}&sort={BookmarkSearch.SORT_TITLE_ASC}",
+            expected_status_code=status.HTTP_200_OK,
+        )
+
+        self.assertEqual(len(response.data["results"]), 3)
+        self.assertEqual(response.data["results"][0]["id"], b2.id)  # Apple
+        self.assertEqual(response.data["results"][1]["id"], b3.id)  # Mango
+        self.assertEqual(response.data["results"][2]["id"], b1.id)  # Zebra
+
     def test_list_bookmarks_filter_unread(self):
         self.authenticate()
         unread_bookmarks = self.setup_numbered_bookmarks(5, unread=True)

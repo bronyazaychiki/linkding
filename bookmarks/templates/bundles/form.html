@@ -47,6 +47,13 @@
     Limit matches to shared or unshared bookmarks.
   {% endformhelp %}
 </div>
+<div class="form-group">
+  {% formlabel form.filter_sort "Sort Order" %}
+  {% formfield form.filter_sort has_help=True %}
+  {% formhelp form.filter_sort %}
+    Override the sort order when this bundle is selected.
+  {% endformhelp %}
+</div>
 <div class="form-footer d-flex mt-4">
   <input type="submit"
          name="save"

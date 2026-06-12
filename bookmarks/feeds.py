@@ -36,11 +36,18 @@ class BaseBookmarksFeed(Feed):
         if bundle_id:
             bundle = access.bundle_read(request, bundle_id)
 
+        # When a bundle with a persisted sort is applied, use the bundle's sort
+        # so that feed results match the bundle's intended ordering.
+        sort = request.GET.get("sort", "")
+        if bundle and bundle.filter_sort:
+            sort = bundle.filter_sort
+
         search = BookmarkSearch(
             q=request.GET.get("q", ""),
             unread=request.GET.get("unread", ""),
             shared=request.GET.get("shared", ""),
             bundle=bundle,
+            sort=sort,
         )
         query_set = self.get_query_set(feed_token, search)
         return FeedContext(request, feed_token, query_set)

@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from bookmarks.feeds import sanitize
-from bookmarks.models import FeedToken, User
+from bookmarks.models import BookmarkSearch, FeedToken, User
 from bookmarks.tests.helpers import BookmarkFactoryMixin
 
 
@@ -409,3 +409,57 @@ class FeedsTestCase(TestCase, BookmarkFactoryMixin):
             reverse("linkding:feeds.all", args=[self.token.key]) + "?bundle=invalid"
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_with_bundle_sort(self):
+        # Create bookmarks where title order differs from date-added order
+        b1 = self.setup_bookmark(title="Zebra", description="d")
+        b2 = self.setup_bookmark(title="Apple", description="d")
+        b3 = self.setup_bookmark(title="Mango", description="d")
+
+        bundle = self.setup_bundle(
+            filter_sort=BookmarkSearch.SORT_TITLE_ASC,
+        )
+
+        response = self.client.get(
+            reverse("linkding:feeds.all", args=[self.token.key])
+            + f"?bundle={bundle.id}"
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Items should be sorted by title ascending
+        # assertFeedItems verifies order via the sequence of <item> elements
+        self.assertFeedItems(response, [b2, b3, b1])
+
+    def test_with_bundle_sort_overrides_url_sort(self):
+        b1 = self.setup_bookmark(title="Zebra", description="d")
+        b2 = self.setup_bookmark(title="Apple", description="d")
+        b3 = self.setup_bookmark(title="Mango", description="d")
+
+        bundle = self.setup_bundle(
+            filter_sort=BookmarkSearch.SORT_TITLE_ASC,
+        )
+
+        # URL says title_desc, bundle says title_asc — bundle wins
+        response = self.client.get(
+            reverse("linkding:feeds.all", args=[self.token.key])
+            + f"?bundle={bundle.id}&sort={BookmarkSearch.SORT_TITLE_DESC}"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFeedItems(response, [b2, b3, b1])
+
+    def test_with_bundle_no_sort_uses_default(self):
+        b1 = self.setup_bookmark(title="Zebra", description="d")
+        b2 = self.setup_bookmark(title="Apple", description="d")
+        b3 = self.setup_bookmark(title="Mango", description="d")
+
+        # Bundle has no persisted sort
+        bundle = self.setup_bundle()
+
+        response = self.client.get(
+            reverse("linkding:feeds.all", args=[self.token.key])
+            + f"?bundle={bundle.id}"
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Default sort is date_added desc: b3 (last added), b2, b1
+        self.assertFeedItems(response, [b3, b2, b1])

@@ -270,9 +270,15 @@ def _base_bookmarks_query(
         query_set = _filter_bundle(query_set, search.bundle)
 
     # Sort
+    # When a bundle is applied, its persisted sort takes precedence over the
+    # search sort, which would otherwise overwrite it here.
+    effective_sort = search.sort
+    if search.bundle and search.bundle.filter_sort:
+        effective_sort = search.bundle.filter_sort
+
     if (
-        search.sort == BookmarkSearch.SORT_TITLE_ASC
-        or search.sort == BookmarkSearch.SORT_TITLE_DESC
+        effective_sort == BookmarkSearch.SORT_TITLE_ASC
+        or effective_sort == BookmarkSearch.SORT_TITLE_DESC
     ):
         # For the title, the resolved_title logic from the Bookmark entity needs
         # to be replicated as there is no corresponding database field
@@ -292,11 +298,11 @@ def _base_bookmarks_query(
         else:
             order_field = "effective_title"
 
-        if search.sort == BookmarkSearch.SORT_TITLE_ASC:
+        if effective_sort == BookmarkSearch.SORT_TITLE_ASC:
             query_set = query_set.order_by(order_field)
-        elif search.sort == BookmarkSearch.SORT_TITLE_DESC:
+        elif effective_sort == BookmarkSearch.SORT_TITLE_DESC:
             query_set = query_set.order_by(order_field).reverse()
-    elif search.sort == BookmarkSearch.SORT_ADDED_ASC:
+    elif effective_sort == BookmarkSearch.SORT_ADDED_ASC:
         query_set = query_set.order_by("date_added")
     else:
         # Sort by date added, descending by default

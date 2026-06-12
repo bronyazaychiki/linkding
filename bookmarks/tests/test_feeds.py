@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from bookmarks.feeds import sanitize
-from bookmarks.models import FeedToken, User
+from bookmarks.models import BookmarkBundle, FeedToken, User
 from bookmarks.tests.helpers import BookmarkFactoryMixin
 
 
@@ -381,6 +381,26 @@ class FeedsTestCase(TestCase, BookmarkFactoryMixin):
         )
         self.assertEqual(response.status_code, 200)
         self.assertFeedItems(response, visible_bookmarks)
+
+    def test_with_bundle_respects_filter_sort(self):
+        # Create bookmarks whose title order differs from their added order
+        self.setup_bookmark(title="Bookmark B", url="https://example.com/b")
+        self.setup_bookmark(title="Bookmark A", url="https://example.com/a")
+        self.setup_bookmark(title="Bookmark C", url="https://example.com/c")
+
+        bundle = self.setup_bundle(filter_sort=BookmarkBundle.SORT_TITLE_ASC)
+
+        response = self.client.get(
+            reverse("linkding:feeds.all", args=[self.token.key])
+            + f"?bundle={bundle.id}"
+        )
+        self.assertEqual(response.status_code, 200)
+
+        content = response.content.decode()
+        pos_a = content.index("<title>Bookmark A</title>")
+        pos_b = content.index("<title>Bookmark B</title>")
+        pos_c = content.index("<title>Bookmark C</title>")
+        self.assertTrue(pos_a < pos_b < pos_c)
 
     def test_with_bundle_not_owned_by_user(self):
         other_user = User.objects.create_user(

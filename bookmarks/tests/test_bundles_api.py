@@ -15,6 +15,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         self.assertEqual(bundle.excluded_tags, data["excluded_tags"])
         self.assertEqual(bundle.filter_unread, data["filter_unread"])
         self.assertEqual(bundle.filter_shared, data["filter_shared"])
+        self.assertEqual(bundle.filter_sort, data["filter_sort"])
         self.assertEqual(bundle.order, data["order"])
         self.assertEqual(
             bundle.date_created.isoformat().replace("+00:00", "Z"), data["date_created"]
@@ -75,6 +76,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
             excluded_tags="excluded-tag",
             filter_unread=BookmarkBundle.FILTER_STATE_YES,
             filter_shared=BookmarkBundle.FILTER_STATE_NO,
+            filter_sort=BookmarkBundle.SORT_TITLE_ASC,
             order=5,
         )
 
@@ -108,6 +110,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
             "excluded_tags": "excluded-tag",
             "filter_unread": BookmarkBundle.FILTER_STATE_YES,
             "filter_shared": BookmarkBundle.FILTER_STATE_NO,
+            "filter_sort": BookmarkBundle.SORT_TITLE_DESC,
         }
 
         url = reverse("linkding:bundle-list")
@@ -123,6 +126,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         self.assertEqual(bundle.excluded_tags, bundle_data["excluded_tags"])
         self.assertEqual(bundle.filter_unread, bundle_data["filter_unread"])
         self.assertEqual(bundle.filter_shared, bundle_data["filter_shared"])
+        self.assertEqual(bundle.filter_sort, bundle_data["filter_sort"])
         self.assertEqual(bundle.owner, self.user)
         self.assertEqual(bundle.order, 0)
 
@@ -187,6 +191,38 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         self.assertEqual(bundle.all_tags, "")
         self.assertEqual(bundle.excluded_tags, "")
 
+    def test_create_bundle_filter_sort_defaults_to_added_desc(self):
+        self.authenticate()
+
+        bundle_data = {"name": "Bundle without sort"}
+
+        url = reverse("linkding:bundle-list")
+        response = self.post(
+            url, bundle_data, expected_status_code=status.HTTP_201_CREATED
+        )
+
+        bundle = BookmarkBundle.objects.get(id=response.data["id"])
+        self.assertEqual(bundle.filter_sort, BookmarkBundle.SORT_ADDED_DESC)
+        self.assertEqual(response.data["filter_sort"], BookmarkBundle.SORT_ADDED_DESC)
+
+    def test_update_bundle_patch_filter_sort(self):
+        self.authenticate()
+
+        bundle = self.setup_bundle(
+            name="Bundle", filter_sort=BookmarkBundle.SORT_ADDED_DESC
+        )
+
+        url = reverse("linkding:bundle-detail", kwargs={"pk": bundle.id})
+        response = self.patch(
+            url,
+            {"filter_sort": BookmarkBundle.SORT_TITLE_ASC},
+            expected_status_code=status.HTTP_200_OK,
+        )
+
+        bundle.refresh_from_db()
+        self.assertEqual(bundle.filter_sort, BookmarkBundle.SORT_TITLE_ASC)
+        self.assertEqual(response.data["filter_sort"], BookmarkBundle.SORT_TITLE_ASC)
+
     def test_create_bundle_requires_authentication(self):
         bundle_data = {"name": "New Bundle"}
 
@@ -211,6 +247,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
             "excluded_tags": "excluded-updated-tag",
             "filter_unread": BookmarkBundle.FILTER_STATE_YES,
             "filter_shared": BookmarkBundle.FILTER_STATE_NO,
+            "filter_sort": BookmarkBundle.SORT_TITLE_ASC,
             "order": 5,
         }
 
@@ -225,6 +262,7 @@ class BundlesApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
         self.assertEqual(bundle.excluded_tags, updated_data["excluded_tags"])
         self.assertEqual(bundle.filter_unread, updated_data["filter_unread"])
         self.assertEqual(bundle.filter_shared, updated_data["filter_shared"])
+        self.assertEqual(bundle.filter_sort, updated_data["filter_sort"])
         self.assertEqual(bundle.order, updated_data["order"])
 
         self.assertBundle(bundle, response.data)

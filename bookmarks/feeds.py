@@ -40,6 +40,7 @@ class BaseBookmarksFeed(Feed):
             q=request.GET.get("q", ""),
             unread=request.GET.get("unread", ""),
             shared=request.GET.get("shared", ""),
+            sort=bundle.filter_sort if bundle else None,
             bundle=bundle,
         )
         query_set = self.get_query_set(feed_token, search)

@@ -12,7 +12,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 import bookmarks.services.bookmarks
-from bookmarks.models import Bookmark, BookmarkSearch, UserProfile
+from bookmarks.models import Bookmark, BookmarkBundle, BookmarkSearch, UserProfile
 from bookmarks.services import website_loader
 from bookmarks.services.wayback import generate_fallback_webarchive_url
 from bookmarks.services.website_loader import WebsiteMetadata
@@ -216,6 +216,38 @@ class BookmarksApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
             expected_status_code=status.HTTP_200_OK,
         )
         self.assertBookmarkListEqual(response.data["results"], bookmarks)
+
+    def test_list_bookmarks_bundle_respects_filter_sort(self):
+        self.authenticate()
+        self.setup_numbered_bookmarks(5)
+        bundle = self.setup_bundle(filter_sort=BookmarkBundle.SORT_TITLE_ASC)
+
+        response = self.get(
+            reverse("linkding:bookmark-list") + f"?bundle={bundle.id}",
+            expected_status_code=status.HTTP_200_OK,
+        )
+        titles = [bookmark["title"] for bookmark in response.data["results"]]
+        self.assertEqual(
+            titles,
+            ["Bookmark 1", "Bookmark 2", "Bookmark 3", "Bookmark 4", "Bookmark 5"],
+        )
+
+    def test_list_bookmarks_bundle_sort_overrides_search_sort(self):
+        self.authenticate()
+        self.setup_numbered_bookmarks(5)
+        bundle = self.setup_bundle(filter_sort=BookmarkBundle.SORT_TITLE_ASC)
+
+        # The bundle's persisted sort must take precedence over the sort param
+        response = self.get(
+            reverse("linkding:bookmark-list")
+            + f"?bundle={bundle.id}&sort={BookmarkSearch.SORT_TITLE_DESC}",
+            expected_status_code=status.HTTP_200_OK,
+        )
+        titles = [bookmark["title"] for bookmark in response.data["results"]]
+        self.assertEqual(
+            titles,
+            ["Bookmark 1", "Bookmark 2", "Bookmark 3", "Bookmark 4", "Bookmark 5"],
+        )
 
     def test_list_archived_bookmarks_does_not_return_unarchived_bookmarks(self):
         self.authenticate()

@@ -1,0 +1,57 @@
+{% extends "shared/layout.html" %}
+{% block content %}
+  <div class="bookmarks-page">
+    <h2>Trash</h2>
+    <p>
+      Deleted bookmarks are kept here. You can restore them or delete them
+      permanently.
+    </p>
+    {% if not bookmarks %}
+      <p>Trash is empty.</p>
+    {% else %}
+      <form action="{% url 'linkding:bookmarks.trash.action' %}" method="post">
+        {% csrf_token %}
+        <section aria-label="Deleted bookmark list">
+          <ul class="bookmark-list" role="list" tabindex="-1">
+            {% for bookmark in bookmarks %}
+              <li data-bookmark-id="{{ bookmark.id }}" role="listitem">
+                <div class="content">
+                  <div class="title">
+                    <a href="{{ bookmark.url }}"
+                       target="{{ request.user_profile.bookmark_link_target }}"
+                       rel="noopener">
+                      <span>{{ bookmark.resolved_title }}</span>
+                    </a>
+                  </div>
+                  <div class="url-path truncate">
+                    <a href="{{ bookmark.url }}"
+                       target="{{ request.user_profile.bookmark_link_target }}"
+                       rel="noopener"
+                       class="url-display">{{ bookmark.url }}</a>
+                  </div>
+                  {% if bookmark.tag_names %}
+                    <div class="tags">
+                      {% for tag_name in bookmark.tag_names %}<span>#{{ tag_name }}</span>{% endfor %}
+                    </div>
+                  {% endif %}
+                  <div class="actions">
+                    <button type="submit"
+                            name="restore"
+                            value="{{ bookmark.id }}"
+                            class="btn btn-link btn-sm">Restore</button>
+                    <button data-confirm
+                            data-confirm-question="Permanently delete this bookmark?"
+                            type="submit"
+                            name="remove_permanently"
+                            value="{{ bookmark.id }}"
+                            class="btn btn-link btn-sm">Delete permanently</button>
+                  </div>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      </form>
+    {% endif %}
+  </div>
+{% endblock %}

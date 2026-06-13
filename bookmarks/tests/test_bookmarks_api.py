@@ -952,7 +952,9 @@ class BookmarksApiTestCase(LinkdingApiTestCase, BookmarkFactoryMixin):
 
         url = reverse("linkding:bookmark-detail", args=[bookmark.id])
         self.delete(url, expected_status_code=status.HTTP_204_NO_CONTENT)
-        self.assertEqual(len(Bookmark.objects.filter(id=bookmark.id)), 0)
+        # Soft delete: the bookmark is flagged as deleted but not removed
+        bookmark.refresh_from_db()
+        self.assertTrue(bookmark.deleted)
 
     def test_archive(self):
         self.authenticate()

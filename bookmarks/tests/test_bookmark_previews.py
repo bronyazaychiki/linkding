@@ -52,7 +52,7 @@ class BookmarkPreviewsTestCase(TestCase, BookmarkFactoryMixin):
         bookmark.delete()
         self.assertPreviewImageDoesNotExist(bookmark)
 
-    def test_bulk_delete_bookmarks_deletes_preview_images(self):
+    def test_bulk_delete_bookmarks_keeps_preview_images_until_permanent_delete(self):
         bookmark1 = self.setup_bookmark_with_preview()
         bookmark2 = self.setup_bookmark_with_preview()
         bookmark3 = self.setup_bookmark_with_preview()
@@ -61,9 +61,19 @@ class BookmarkPreviewsTestCase(TestCase, BookmarkFactoryMixin):
         self.assertPreviewImageExists(bookmark2)
         self.assertPreviewImageExists(bookmark3)
 
+        # Bulk delete is a soft delete, so the preview images are retained
         bookmarks.delete_bookmarks(
             [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
         )
+
+        self.assertPreviewImageExists(bookmark1)
+        self.assertPreviewImageExists(bookmark2)
+        self.assertPreviewImageExists(bookmark3)
+
+        # Permanently deleting removes the preview images via the post_delete signal
+        bookmark1.delete()
+        bookmark2.delete()
+        bookmark3.delete()
 
         self.assertPreviewImageDoesNotExist(bookmark1)
         self.assertPreviewImageDoesNotExist(bookmark2)

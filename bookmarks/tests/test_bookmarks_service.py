@@ -493,9 +493,9 @@ class BookmarkServiceTestCase(TestCase, BookmarkFactoryMixin):
             [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
         )
 
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark1.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark2.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark3.id).first())
+        self.assertTrue(Bookmark.objects.get(id=bookmark1.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark2.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark3.id).deleted)
 
     def test_delete_bookmarks_should_only_delete_specified_bookmarks(self):
         bookmark1 = self.setup_bookmark()
@@ -504,9 +504,9 @@ class BookmarkServiceTestCase(TestCase, BookmarkFactoryMixin):
 
         delete_bookmarks([bookmark1.id, bookmark3.id], self.get_or_create_test_user())
 
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark1.id).first())
-        self.assertIsNotNone(Bookmark.objects.filter(id=bookmark2.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark3.id).first())
+        self.assertTrue(Bookmark.objects.get(id=bookmark1.id).deleted)
+        self.assertFalse(Bookmark.objects.get(id=bookmark2.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark3.id).deleted)
 
     def test_delete_bookmarks_should_only_delete_user_owned_bookmarks(self):
         other_user = self.setup_user()
@@ -519,11 +519,9 @@ class BookmarkServiceTestCase(TestCase, BookmarkFactoryMixin):
             self.get_or_create_test_user(),
         )
 
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark1.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark2.id).first())
-        self.assertIsNotNone(
-            Bookmark.objects.filter(id=inaccessible_bookmark.id).first()
-        )
+        self.assertTrue(Bookmark.objects.get(id=bookmark1.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark2.id).deleted)
+        self.assertFalse(Bookmark.objects.get(id=inaccessible_bookmark.id).deleted)
 
     def test_delete_bookmarks_should_accept_mix_of_int_and_string_ids(self):
         bookmark1 = self.setup_bookmark()
@@ -534,9 +532,9 @@ class BookmarkServiceTestCase(TestCase, BookmarkFactoryMixin):
             [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
         )
 
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark1.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark2.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark3.id).first())
+        self.assertTrue(Bookmark.objects.get(id=bookmark1.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark2.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark3.id).deleted)
 
     def test_tag_bookmarks(self):
         bookmark1 = self.setup_bookmark()

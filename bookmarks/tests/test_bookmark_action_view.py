@@ -104,7 +104,10 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(Bookmark.objects.count(), 0)
+        # Soft delete: the bookmark is flagged as deleted but not removed
+        self.assertEqual(Bookmark.objects.count(), 1)
+        bookmark.refresh_from_db()
+        self.assertTrue(bookmark.deleted)
 
     def test_delete_can_only_delete_own_bookmarks(self):
         other_user = User.objects.create_user(
@@ -422,9 +425,10 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark1.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark2.id).first())
-        self.assertIsNone(Bookmark.objects.filter(id=bookmark3.id).first())
+        # Soft delete: the bookmarks are flagged as deleted but not removed
+        self.assertTrue(Bookmark.objects.get(id=bookmark1.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark2.id).deleted)
+        self.assertTrue(Bookmark.objects.get(id=bookmark3.id).deleted)
 
     def test_can_only_bulk_delete_own_bookmarks(self):
         other_user = User.objects.create_user(
@@ -447,9 +451,9 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertIsNotNone(Bookmark.objects.filter(id=bookmark1.id).first())
-        self.assertIsNotNone(Bookmark.objects.filter(id=bookmark2.id).first())
-        self.assertIsNotNone(Bookmark.objects.filter(id=bookmark3.id).first())
+        self.assertFalse(Bookmark.objects.get(id=bookmark1.id).deleted)
+        self.assertFalse(Bookmark.objects.get(id=bookmark2.id).deleted)
+        self.assertFalse(Bookmark.objects.get(id=bookmark3.id).deleted)
 
     def test_bulk_tag(self):
         bookmark1 = self.setup_bookmark()
@@ -791,7 +795,7 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(0, Bookmark.objects.count())
+        self.assertEqual(0, Bookmark.objects.filter(deleted=False).count())
 
     def setup_bulk_edit_scope_test_data(self):
         # create a number of bookmarks with different states / visibility
@@ -820,10 +824,16 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(6, Bookmark.objects.count())
-        self.assertIsNone(Bookmark.objects.filter(title="Bookmark 1").first())
-        self.assertIsNone(Bookmark.objects.filter(title="Bookmark 2").first())
-        self.assertIsNone(Bookmark.objects.filter(title="Bookmark 3").first())
+        self.assertEqual(6, Bookmark.objects.filter(deleted=False).count())
+        self.assertIsNone(
+            Bookmark.objects.filter(title="Bookmark 1", deleted=False).first()
+        )
+        self.assertIsNone(
+            Bookmark.objects.filter(title="Bookmark 2", deleted=False).first()
+        )
+        self.assertIsNone(
+            Bookmark.objects.filter(title="Bookmark 3", deleted=False).first()
+        )
 
     def test_index_action_bulk_select_across_respects_query(self):
         self.setup_numbered_bookmarks(3, prefix="foo")
@@ -840,7 +850,12 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(0, Bookmark.objects.filter(title__startswith="foo").count())
+        self.assertEqual(
+            0,
+            Bookmark.objects.filter(
+                title__startswith="foo", deleted=False
+            ).count(),
+        )
         self.assertEqual(3, Bookmark.objects.filter(title__startswith="bar").count())
 
     def test_index_action_bulk_select_across_respects_bundle(self):
@@ -860,7 +875,12 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(0, Bookmark.objects.filter(title__startswith="foo").count())
+        self.assertEqual(
+            0,
+            Bookmark.objects.filter(
+                title__startswith="foo", deleted=False
+            ).count(),
+        )
         self.assertEqual(3, Bookmark.objects.filter(title__startswith="bar").count())
 
     def test_archived_action_bulk_select_across_only_affects_archived_bookmarks(self):
@@ -885,10 +905,16 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(6, Bookmark.objects.count())
-        self.assertIsNone(Bookmark.objects.filter(title="Archived Bookmark 1").first())
-        self.assertIsNone(Bookmark.objects.filter(title="Archived Bookmark 2").first())
-        self.assertIsNone(Bookmark.objects.filter(title="Archived Bookmark 3").first())
+        self.assertEqual(6, Bookmark.objects.filter(deleted=False).count())
+        self.assertIsNone(
+            Bookmark.objects.filter(title="Archived Bookmark 1", deleted=False).first()
+        )
+        self.assertIsNone(
+            Bookmark.objects.filter(title="Archived Bookmark 2", deleted=False).first()
+        )
+        self.assertIsNone(
+            Bookmark.objects.filter(title="Archived Bookmark 3", deleted=False).first()
+        )
 
     def test_archived_action_bulk_select_across_respects_query(self):
         self.setup_numbered_bookmarks(3, prefix="foo", archived=True)
@@ -905,7 +931,12 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(0, Bookmark.objects.filter(title__startswith="foo").count())
+        self.assertEqual(
+            0,
+            Bookmark.objects.filter(
+                title__startswith="foo", deleted=False
+            ).count(),
+        )
         self.assertEqual(3, Bookmark.objects.filter(title__startswith="bar").count())
 
     def test_archived_action_bulk_select_across_respects_bundle(self):
@@ -925,7 +956,12 @@ class BookmarkActionViewTestCase(
             },
         )
 
-        self.assertEqual(0, Bookmark.objects.filter(title__startswith="foo").count())
+        self.assertEqual(
+            0,
+            Bookmark.objects.filter(
+                title__startswith="foo", deleted=False
+            ).count(),
+        )
         self.assertEqual(3, Bookmark.objects.filter(title__startswith="bar").count())
 
     def test_shared_action_bulk_select_across_not_supported(self):

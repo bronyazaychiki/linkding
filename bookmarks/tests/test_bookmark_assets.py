@@ -35,7 +35,7 @@ class BookmarkAssetsTestCase(TestCase, BookmarkFactoryMixin):
             os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset.file))
         )
 
-    def test_bulk_delete_bookmarks_deletes_asset_files(self):
+    def test_bulk_delete_bookmarks_keeps_asset_files_until_permanent_delete(self):
         bookmark1 = self.setup_bookmark()
         asset1 = self.setup_asset_with_file(bookmark1)
         bookmark2 = self.setup_bookmark()
@@ -52,9 +52,25 @@ class BookmarkAssetsTestCase(TestCase, BookmarkFactoryMixin):
             os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset3.file))
         )
 
+        # Bulk delete is a soft delete, so the asset files are retained
         bookmarks.delete_bookmarks(
             [bookmark1.id, bookmark2.id, bookmark3.id], self.get_or_create_test_user()
         )
+
+        self.assertTrue(
+            os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset1.file))
+        )
+        self.assertTrue(
+            os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset2.file))
+        )
+        self.assertTrue(
+            os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset3.file))
+        )
+
+        # Permanently deleting removes the asset files
+        bookmark1.delete()
+        bookmark2.delete()
+        bookmark3.delete()
 
         self.assertFalse(
             os.path.exists(os.path.join(settings.LD_ASSET_FOLDER, asset1.file))

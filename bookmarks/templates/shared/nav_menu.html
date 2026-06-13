@@ -19,6 +19,9 @@
         </li>
       {% endif %}
       <li class="menu-item">
+        <a href="{% url 'linkding:bookmarks.trash' %}" class="menu-link">Trash</a>
+      </li>
+      <li class="menu-item">
         <a href="{% url 'linkding:bookmarks.index' %}?unread=yes"
            class="menu-link">Unread</a>
       </li>
@@ -82,6 +85,9 @@
           <a href="{% url 'linkding:bookmarks.shared' %}" class="menu-link">Shared bookmarks</a>
         </li>
       {% endif %}
+      <li class="menu-item">
+        <a href="{% url 'linkding:bookmarks.trash' %}" class="menu-link">Trash</a>
+      </li>
       <li class="menu-item">
         <a href="{% url 'linkding:bookmarks.index' %}?unread=yes"
            class="menu-link">Unread</a>

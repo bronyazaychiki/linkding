@@ -69,9 +69,14 @@ class BookmarkViewSet(
             return queries.query_shared_bookmarks(
                 user, self.request.user_profile, search, public_only
             )
+        elif self.action == "trash":
+            return queries.query_deleted_bookmarks(user)
 
-        # For single entity actions return user owned bookmarks
-        return Bookmark.objects.all().filter(owner=user)
+        # For single entity actions return user owned bookmarks. Soft-deleted
+        # bookmarks are excluded here so they are not exposed through the regular
+        # retrieve/update/destroy endpoints; they are managed via the trash
+        # actions instead.
+        return Bookmark.objects.all().filter(owner=user, deleted=False)
 
     def get_serializer_context(self):
         disable_scraping = "disable_scraping" in self.request.GET
@@ -166,6 +171,32 @@ class BookmarkViewSet(
             {"message": "Snapshot uploaded successfully."},
             status=status.HTTP_201_CREATED,
         )
+
+    def perform_destroy(self, instance):
+        # Regular DELETE soft-deletes the bookmark (moves it to the trash).
+        bookmarks.soft_delete_bookmark(instance)
+
+    def _get_deleted_bookmark(self, pk):
+        bookmark = (
+            queries.query_deleted_bookmarks(self.request.user).filter(pk=pk).first()
+        )
+        if bookmark is None:
+            raise Http404("Bookmark does not exist")
+        return bookmark
+
+    def trash(self, request: HttpRequest):
+        return self.list(request)
+
+    def restore(self, request: HttpRequest, pk=None):
+        bookmark = self._get_deleted_bookmark(pk)
+        bookmarks.restore_bookmark(bookmark)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def trash_destroy(self, request: HttpRequest, pk=None):
+        bookmark = self._get_deleted_bookmark(pk)
+        # Permanent delete fires the bookmark_deleted (post_delete) signal
+        bookmark.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class BookmarkAssetViewSet(

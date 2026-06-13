@@ -117,7 +117,26 @@ def unarchive_bookmarks(bookmark_ids: [int | str], current_user: User):
 def delete_bookmarks(bookmark_ids: [int | str], current_user: User):
     sanitized_bookmark_ids = _sanitize_id_list(bookmark_ids)
 
-    Bookmark.objects.filter(owner=current_user, id__in=sanitized_bookmark_ids).delete()
+    # Soft delete: flag the bookmarks as deleted instead of removing them. They
+    # remain accessible via the trash until they are permanently deleted.
+    Bookmark.objects.filter(owner=current_user, id__in=sanitized_bookmark_ids).update(
+        deleted=True, date_deleted=timezone.now()
+    )
+
+
+def soft_delete_bookmark(bookmark: Bookmark):
+    bookmark.deleted = True
+    bookmark.date_deleted = timezone.now()
+    bookmark.save()
+    return bookmark
+
+
+def restore_bookmark(bookmark: Bookmark):
+    bookmark.deleted = False
+    bookmark.date_deleted = None
+    bookmark.save()
+    return bookmark
+
 
 
 def tag_bookmarks(bookmark_ids: [int | str], tag_string: str, current_user: User):

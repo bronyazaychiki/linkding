@@ -57,6 +57,13 @@ def query_shared_bookmarks(
     return _base_bookmarks_query(user, profile, search).filter(conditions)
 
 
+def query_deleted_bookmarks(user: User) -> QuerySet:
+    # Soft-deleted bookmarks for the trash views. This intentionally bypasses
+    # the global deleted=False filter in _base_bookmarks_query.
+    return Bookmark.objects.filter(owner=user, deleted=True).order_by("-date_deleted")
+
+
+
 def _convert_ast_to_q_object(ast_node: SearchExpression, profile: UserProfile) -> Q:
     if isinstance(ast_node, TermExpression):
         # Search across title, description, notes, URL
@@ -234,6 +241,11 @@ def _base_bookmarks_query(
     # Filter for user
     if user:
         query_set = query_set.filter(owner=user)
+
+    # Globally exclude soft-deleted bookmarks from every query path that goes
+    # through the base query (lists, search, tags, feeds, shared view, API).
+    # Soft-deleted bookmarks are only reachable via the trash queries.
+    query_set = query_set.filter(deleted=False)
 
     # Filter by modified_since if provided
     if search.modified_since:

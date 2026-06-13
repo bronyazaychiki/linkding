@@ -27,7 +27,9 @@ from bookmarks.services.bookmarks import (
     mark_bookmarks_as_read,
     mark_bookmarks_as_unread,
     refresh_bookmarks_metadata,
+    restore_bookmark,
     share_bookmarks,
+    soft_delete_bookmark,
     tag_bookmarks,
     unarchive_bookmark,
     unarchive_bookmarks,
@@ -254,7 +256,7 @@ def edit(request: HttpRequest, bookmark_id: int):
 
 def remove(request: HttpRequest, bookmark_id: int | str):
     bookmark = access.bookmark_write(request, bookmark_id)
-    bookmark.delete()
+    soft_delete_bookmark(bookmark)
 
 
 def archive(request: HttpRequest, bookmark_id: int | str):
@@ -425,3 +427,31 @@ def handle_action(request: HttpRequest, query: QuerySet[Bookmark] = None):
 @login_required
 def close(request: HttpRequest):
     return render(request, "bookmarks/close.html")
+
+
+@login_required
+def trash(request: HttpRequest):
+    bookmark_list = queries.query_deleted_bookmarks(request.user).prefetch_related(
+        "tags"
+    )
+    return render(
+        request,
+        "bookmarks/trash.html",
+        {
+            "page_title": "Trash - Linkding",
+            "bookmarks": bookmark_list,
+        },
+    )
+
+
+@login_required
+def trash_action(request: HttpRequest):
+    if "restore" in request.POST:
+        bookmark = access.bookmark_write(request, request.POST["restore"])
+        restore_bookmark(bookmark)
+    elif "remove_permanently" in request.POST:
+        bookmark = access.bookmark_write(request, request.POST["remove_permanently"])
+        # Permanent delete fires the bookmark_deleted (post_delete) signal
+        bookmark.delete()
+
+    return HttpResponseRedirect(reverse("linkding:bookmarks.trash"))

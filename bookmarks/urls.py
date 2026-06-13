@@ -38,6 +38,12 @@ urlpatterns = [
         bookmarks_views.shared_action,
         name="bookmarks.shared.action",
     ),
+    path("bookmarks/trash", bookmarks_views.trash, name="bookmarks.trash"),
+    path(
+        "bookmarks/trash/action",
+        bookmarks_views.trash_action,
+        name="bookmarks.trash.action",
+    ),
     path("bookmarks/new", bookmarks_views.new, name="bookmarks.new"),
     path("bookmarks/close", bookmarks_views.close, name="bookmarks.close"),
     path(
@@ -90,6 +96,24 @@ urlpatterns = [
     path("toasts/acknowledge", toasts_views.acknowledge, name="toasts.acknowledge"),
     # API
     path("api/", include(api_routes.default_router.urls)),
+    # Trash API actions. These must be registered before the bookmark router
+    # include below, otherwise "trash" would be captured by the router's
+    # detail route (/api/bookmarks/<pk>/).
+    path(
+        "api/bookmarks/trash/",
+        api_routes.BookmarkViewSet.as_view({"get": "trash"}),
+        name="bookmark-trash",
+    ),
+    path(
+        "api/bookmarks/trash/<int:pk>/restore",
+        api_routes.BookmarkViewSet.as_view({"post": "restore"}),
+        name="bookmark-trash-restore",
+    ),
+    path(
+        "api/bookmarks/trash/<int:pk>",
+        api_routes.BookmarkViewSet.as_view({"delete": "trash_destroy"}),
+        name="bookmark-trash-destroy",
+    ),
     path("api/bookmarks/", include(api_routes.bookmark_router.urls)),
     path(
         "api/bookmarks/<int:bookmark_id>/assets/",
